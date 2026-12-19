@@ -4,12 +4,17 @@ import dev.langchain4j.data.message.ChatMessage;
 import dev.langchain4j.data.message.ChatMessageDeserializer;
 import dev.langchain4j.data.message.ChatMessageSerializer;
 import dev.langchain4j.data.message.SystemMessage;
+import dev.langchain4j.data.message.UserMessage;
 import dev.langchain4j.memory.ChatMemory;
 import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.listener.ChatModelListener;
+import dev.langchain4j.model.chat.listener.ChatModelRequestContext;
 import dev.langchain4j.model.google.genai.GoogleGenAiChatModel;
 import dev.langchain4j.service.AiServices;
 import jakarta.enterprise.context.Dependent;
+import jakarta.inject.Inject;
+import ma.emsi.yassine.atiki.tp4ragwebyassineatiki.rag.CorpusRag;
 
 import java.io.IOException;
 import java.io.ObjectOutputStream;
@@ -17,12 +22,19 @@ import java.io.Serial;
 import java.io.Serializable;
 import java.time.Duration;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /** Client métier propre à une vue JSF et à sa conversation. */
 @Dependent
 public class LlmClient implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
+
+    private static final Logger TRACE = Logger.getLogger(CorpusRag.class.getPackageName());
+
+    @Inject
+    private CorpusRag corpus;
 
     private String systemRole;
 
@@ -34,7 +46,7 @@ public class LlmClient implements Serializable {
     private String messagesJson = "[]";
 
     public LlmClient() {
-        initialiser(creerModele());
+        // L'assistant est créé à la première utilisation, après l'injection CDI.
     }
 
     // Permet aussi de vérifier le métier avec un modèle local sans appel réseau.
@@ -53,6 +65,17 @@ public class LlmClient implements Serializable {
                 .timeout(Duration.ofSeconds(60))
                 .maxRetries(0)
                 .logRequestsAndResponses(false)
+                .listeners(List.of(new ChatModelListener() {
+                    @Override
+                    public void onRequest(ChatModelRequestContext contexte) {
+                        if (TRACE.isLoggable(Level.FINE)) {
+                            UserMessage.findLast(contexte.chatRequest().messages())
+                                    .filter(UserMessage::hasSingleText)
+                                    .ifPresent(message -> TRACE.fine(() ->
+                                            "Message envoyé à Gemini\n" + message.singleText()));
+                        }
+                    }
+                }))
                 .build();
     }
 
@@ -62,10 +85,13 @@ public class LlmClient implements Serializable {
         for (ChatMessage message : ChatMessageDeserializer.messagesFromJson(messagesJson)) {
             this.chatMemory.add(message);
         }
-        this.assistant = AiServices.builder(Assistant.class)
+        AiServices<Assistant> service = AiServices.builder(Assistant.class)
                 .chatModel(model)
-                .chatMemory(chatMemory)
-                .build();
+                .chatMemory(chatMemory);
+        if (corpus != null) {
+            service.retrievalAugmentor(corpus.creerAugmentateur());
+        }
+        this.assistant = service.build();
     }
 
     private void verifierInitialisation() {
@@ -84,6 +110,14 @@ public class LlmClient implements Serializable {
         chatMemory.clear();
         chatMemory.add(SystemMessage.from(systemRole));
         memoriserMessages();
+    }
+
+    public synchronized void effacerConversation() {
+        systemRole = null;
+        messagesJson = "[]";
+        if (chatMemory != null) {
+            chatMemory.clear();
+        }
     }
 
     public synchronized String chat(String prompt) {

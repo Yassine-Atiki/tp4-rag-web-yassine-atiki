@@ -54,14 +54,14 @@ public class Bb implements Serializable {
                     .append("\n== Gemini:\n").append(reponse).append("\n");
         } catch (RuntimeException e) {
             // Les exceptions du fournisseur peuvent contenir des informations sensibles.
-            afficherErreur("Gemini n'a pas pu répondre. Vérifiez GEMINI_KEY et l'accès au service, puis réessayez.");
+            afficherErreur("La réponse est indisponible. Vérifiez les PDF et la configuration Gemini.");
         }
         return null;
     }
 
     public String nouveauChat() {
         // Efface aussi la mémoire métier ; le redirect crée ensuite une nouvelle vue CDI.
-        llmClient.setSystemRole(roleSysteme);
+        llmClient.effacerConversation();
         return "/index.xhtml?faces-redirect=true";
     }
 
