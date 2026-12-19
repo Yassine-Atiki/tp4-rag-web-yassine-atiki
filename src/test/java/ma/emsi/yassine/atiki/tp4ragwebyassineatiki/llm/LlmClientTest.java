@@ -61,6 +61,22 @@ class LlmClientTest {
     }
 
     @Test
+    void reinitialiseLeRoleEtLaMemoireDeLaVue() {
+        ModeleLocal model = new ModeleLocal();
+        LlmClient client = new LlmClient(model);
+        client.setSystemRole(TRADUCTEUR);
+        client.chat("bonjour");
+
+        client.effacerConversation();
+        assertThrows(IllegalStateException.class, () -> client.chat("merci"));
+
+        client.setSystemRole(GUIDE);
+        client.chat("Rabat");
+        assertEquals(List.of(SystemMessage.from(GUIDE), UserMessage.from("Rabat")),
+                model.requetes.getLast());
+    }
+
+    @Test
     void gardeLeRoleEtLimiteLaMemoireAVingtMessages() throws Exception {
         ModeleLocal model = new ModeleLocal();
         LlmClient client = new LlmClient(model);

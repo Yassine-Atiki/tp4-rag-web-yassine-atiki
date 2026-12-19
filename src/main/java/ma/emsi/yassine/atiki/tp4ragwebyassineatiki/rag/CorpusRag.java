@@ -15,7 +15,7 @@ import dev.langchain4j.rag.content.Content;
 import dev.langchain4j.rag.content.injector.DefaultContentInjector;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
-import dev.langchain4j.rag.query.router.DefaultQueryRouter;
+import dev.langchain4j.rag.query.router.LanguageModelQueryRouter;
 import dev.langchain4j.rag.query.transformer.CompressingQueryTransformer;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import jakarta.annotation.PostConstruct;
@@ -23,7 +23,9 @@ import jakarta.annotation.Resource;
 import jakarta.enterprise.concurrent.ManagedExecutorService;
 import jakarta.enterprise.context.ApplicationScoped;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 
 /** Index des documents partagé entre les conversations JSF de ce déploiement. */
@@ -48,6 +50,10 @@ public class CorpusRag {
 
     public RetrievalAugmentor creerAugmentateur(ChatModel modele) {
         var transformateur = CompressingQueryTransformer.builder().chatModel(modele).build();
+        Map<ContentRetriever, String> descriptions = new LinkedHashMap<>();
+        descriptions.put(cours, "Support de cours sur le RAG, le fine-tuning et LangChain4j.");
+        descriptions.put(randonnee, "Fiche du sentier fictif des Cèdres, balisage, itinéraire, distance et durée.");
+        var routeur = new LanguageModelQueryRouter(modele, descriptions);
         return DefaultRetrievalAugmentor.builder()
                 .queryTransformer(requete -> {
                     var reformulations = transformateur.transform(requete);
@@ -56,7 +62,13 @@ public class CorpusRag {
                     return reformulations;
                 })
                 .executor(executor)
-                .queryRouter(new DefaultQueryRouter(cours, randonnee))
+                .queryRouter(requete -> {
+                    var selection = routeur.route(requete);
+                    LOG.fine(() -> "Routage pour " + requete.text()
+                            + " | cours=" + selection.contains(cours)
+                            + ", randonnée=" + selection.contains(randonnee));
+                    return selection;
+                })
                 .contentInjector(DefaultContentInjector.builder()
                         .metadataKeysToInclude(List.of("source"))
                         .promptTemplate(PromptTemplate.from("""
