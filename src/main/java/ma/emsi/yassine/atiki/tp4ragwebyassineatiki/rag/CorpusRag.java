@@ -5,6 +5,7 @@ import dev.langchain4j.data.document.loader.ClassPathDocumentLoader;
 import dev.langchain4j.data.document.parser.apache.tika.ApacheTikaDocumentParser;
 import dev.langchain4j.data.document.splitter.DocumentSplitters;
 import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.embedding.EmbeddingModel;
 import dev.langchain4j.model.embedding.onnx.allminilml6v2.AllMiniLmL6V2EmbeddingModel;
 import dev.langchain4j.model.input.PromptTemplate;
@@ -15,6 +16,7 @@ import dev.langchain4j.rag.content.injector.DefaultContentInjector;
 import dev.langchain4j.rag.content.retriever.ContentRetriever;
 import dev.langchain4j.rag.content.retriever.EmbeddingStoreContentRetriever;
 import dev.langchain4j.rag.query.router.DefaultQueryRouter;
+import dev.langchain4j.rag.query.transformer.CompressingQueryTransformer;
 import dev.langchain4j.store.embedding.inmemory.InMemoryEmbeddingStore;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.Resource;
@@ -44,8 +46,15 @@ public class CorpusRag {
         randonnee = creerRecuperateur(RANDONNEE, modele);
     }
 
-    public RetrievalAugmentor creerAugmentateur() {
+    public RetrievalAugmentor creerAugmentateur(ChatModel modele) {
+        var transformateur = CompressingQueryTransformer.builder().chatModel(modele).build();
         return DefaultRetrievalAugmentor.builder()
+                .queryTransformer(requete -> {
+                    var reformulations = transformateur.transform(requete);
+                    LOG.fine(() -> "Requête de recherche " + requete.text() + " -> "
+                            + reformulations.stream().map(q -> q.text()).toList());
+                    return reformulations;
+                })
                 .executor(executor)
                 .queryRouter(new DefaultQueryRouter(cours, randonnee))
                 .contentInjector(DefaultContentInjector.builder()

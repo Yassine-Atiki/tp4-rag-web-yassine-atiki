@@ -89,7 +89,7 @@ public class LlmClient implements Serializable {
                 .chatModel(model)
                 .chatMemory(chatMemory);
         if (corpus != null) {
-            service.retrievalAugmentor(corpus.creerAugmentateur());
+            service.retrievalAugmentor(corpus.creerAugmentateur(model));
         }
         this.assistant = service.build();
     }
